@@ -7,8 +7,15 @@
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <!-- Telegram Web App SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <!-- Cloudflare Turnstile API -->
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <!-- Cloudflare Turnstile API (explicit rendering; the onload hook must exist before api.js runs) -->
+  <script>
+    window.turnstileLoaded = false;
+    window.onTurnstileLoad = function () {
+      window.turnstileLoaded = true;
+      if (typeof window.tryRenderTurnstile === "function") window.tryRenderTurnstile();
+    };
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad" async defer></script>
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -285,6 +292,7 @@
   <script>
     let tg = window.Telegram?.WebApp;
     let siteKey = "";
+    let widgetId = null;
 
     document.addEventListener("DOMContentLoaded", async () => {
       if (tg) {
@@ -302,37 +310,58 @@
         }
       }
 
-      // Fetch SiteKey from backend
-      try {
-        const res = await fetch("/api/config");
-        const data = await res.json();
-        siteKey = data.site_key;
-
-        if (!siteKey) {
-          showError("服务端未配置 Cloudflare SiteKey");
-          return;
+      // If api.js never loads (blocked or offline), say so instead of spinning forever
+      setTimeout(() => {
+        if (!window.turnstileLoaded && widgetId === null) {
+          showError("验证组件加载失败，请检查网络后重新打开");
         }
+      }, 15000);
 
-        renderTurnstile();
+      // Fetch SiteKey from backend. Only this request belongs in this try block, so a widget
+      // error is never reported as a config error.
+      let data;
+      try {
+        const res = await fetch("/api/config", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
       } catch (err) {
         console.error("Fetch config failed", err);
-        showError("获取配置失败，请检查网络");
+        showError(`获取配置失败（${err.message || err}），请检查网络`);
+        return;
       }
+
+      siteKey = data.site_key;
+      if (!siteKey) {
+        showError("服务端未配置 Cloudflare SiteKey");
+        return;
+      }
+
+      tryRenderTurnstile();
     });
 
-    function renderTurnstile() {
-      if (window.turnstile) {
-        turnstile.render('#cf-turnstile-widget', {
+    // Renders once both the site key and api.js are ready, whichever arrives first.
+    // Cached api.js (e.g. the second time a user opens the page) usually wins the race.
+    function tryRenderTurnstile() {
+      if (!siteKey || !window.turnstileLoaded || !window.turnstile || widgetId !== null) return;
+      try {
+        const id = turnstile.render('#cf-turnstile-widget', {
           sitekey: siteKey,
           theme: 'light',
           callback: onTurnstileSuccess,
-          'error-callback': () => showError("Turnstile 验证异常，请重试"),
+          'error-callback': (code) => {
+            showError(`Turnstile 验证异常（${code}），请重试`);
+            return true;
+          },
           'expired-callback': () => showError("验证已过期，请重新验证")
         });
-      } else {
-        setTimeout(renderTurnstile, 200);
+        widgetId = id || '#cf-turnstile-widget';
+      } catch (err) {
+        console.error("Turnstile render failed", err);
+        widgetId = null;
+        showError(`验证组件加载失败（${err.message || err}），请重试`);
       }
     }
+    window.tryRenderTurnstile = tryRenderTurnstile;
 
     async function onTurnstileSuccess(token) {
       showLoading();
@@ -407,8 +436,10 @@
 
     function resetVerification() {
       hideAllCards();
-      if (window.turnstile) {
-        turnstile.reset('#cf-turnstile-widget');
+      if (window.turnstile && widgetId !== null) {
+        turnstile.reset(widgetId);
+      } else {
+        tryRenderTurnstile();
       }
     }
   </script>
