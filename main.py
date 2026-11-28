@@ -379,9 +379,12 @@ app = FastAPI(title="Telegram Cloudflare Verification", lifespan=lifespan)
 # Mount static files directory (absolute path, so the app works regardless of the working directory)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+# Telegram's in-app WebView caches pages aggressively; make it revalidate so users get the current page
+NO_CACHE = {"Cache-Control": "no-cache"}
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_index():
-    return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+    return FileResponse(STATIC_DIR / "index.html", media_type="text/html", headers=NO_CACHE)
 
 @app.get("/favicon.ico")
 async def serve_favicon():
@@ -389,7 +392,7 @@ async def serve_favicon():
 
 @app.get("/api/config")
 async def get_config():
-    return {"site_key": config.CF_SITE_KEY}
+    return JSONResponse({"site_key": config.CF_SITE_KEY}, headers={"Cache-Control": "no-store"})
 
 class VerifyRequest(BaseModel):
     init_data: str
