@@ -11,7 +11,7 @@ a telegram bot to help you verify group member based of Cloudflare Turnstile
 		星梦博客 入群验证Bot
 	</a> <br>
 
-<b>English install guide：</b> <a href="https://en.xmlans.com/web/telegram-group-join-verification-turnstile-bot/" target="_blank">
+<b>English install guide：</b> <a href="https://www.nyaqwq.com/web/telegram-group-join-verification-turnstile-bot/" target="_blank">
 		Star Dream Blog
 	</a>
 
